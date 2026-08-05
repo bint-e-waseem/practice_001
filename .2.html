@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gradebook — Student Result Management</title>
+
+<!-- Caveat: a "red pen" handwritten face used only for the grade stamp itself —
+     the one spot on the page that should feel marked by hand.
+     Inter: body/UI text. IBM Plex Mono: marks, IDs, and tabular data. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+  /* ============================================================
+     DESIGN TOKENS
+     Concept: a chalkboard gradebook. Dark green-black board,
+     chalk-white text, and grade tiers rendered in actual chalk
+     colors (mint/sky/yellow/orange/red) rather than generic
+     success/warning/danger. The signature element is a hand-
+     stamped grade badge, like a teacher's stamp on a paper.
+     ============================================================ */
+  :root{
+    --board:        #16261F;
+    --board-panel:  #1C2E26;
+    --board-panel2: #22392F;
+    --board-line:   #33493E;
+    --board-line-soft: #2A3D34;
+
+    --chalk:        #ECEFE8;
+    --chalk-muted:  #A4B3A9;
+    --chalk-faint:  #62766A;
+
+    --gold:         #E8C547;   /* honor roll / highlight accent */
+    --gold-dim:     rgba(232,197,71,0.13);
+
+    /* grade-tier chalk colors */
+    --g-aplus:  #7FE0A8;
+    --g-a:      #8FD98A;
+    --g-b:      #7FC1E8;
+    --g-c:      #E8D97F;
+    --g-d:      #E8A97F;
+    --g-f:      #E87F84;
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 16px;
+
+    --font-hand:  'Caveat', cursive;
+    --font-sans:  'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono:  'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html{ color-scheme: dark; }
+
+  body{
+    background:
+      radial-gradient(ellipse at 20% -10%, rgba(232,197,71,0.05), transparent 45%),
+      var(--board);
+    color:var(--chalk);
+    font-family:var(--font-sans);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* faint chalk-dust horizontal ruling across the whole board, like an
+     old blackboard that's never fully wiped clean */
+  .board-texture{
+    position:fixed; inset:0; z-index:-1; pointer-events:none;
+    background-image: repeating-linear-gradient(180deg, rgba(255,255,255,0.012) 0 1px, transparent 1px 34px);
+    mask-image: radial-gradient(ellipse at top, black, transparent 80%);
+  }
+
+  ::selection{ background:var(--gold-dim); color:var(--gold); }
+  a{ color:inherit; }
+  button{ font-family:inherit; cursor:pointer; }
+  input{ font-family:inherit; }
+  :focus-visible{ outline:2px solid var(--gold); outline-offset:2px; border-radius:4px; }
+
+  .mono{ font-family:var(--font-mono); }
+
+  /* ============================================================
+     SHELL
+     ============================================================ */
+  .app{ max-width:1360px; margin:0 auto; padding:20px 24px 40px; display:flex; flex-direction:column; gap:18px; }
+
+  /* ---------------- HEADER ---------------- */
+  header.topbar{
+    display:flex; align-items:center; gap:18px; flex-wrap:wrap;
+    background:linear-gradient(180deg, var(--board-panel2), var(--board-panel));
+    border:1px solid var(--board-line);
+    border-radius:var(--radius-lg);
+    padding:14px 18px;
+  }
+
+  .brand{ display:flex; align-items:center; gap:11px; flex-shrink:0; }
+  .brand-mark{
+    width:38px; height:38px; border-radius:9px;
+    background:var(--board);
+    border:1.5px dashed var(--gold);
+    display:flex; align-items:center; justify-content:center;
+    font-family:var(--font-hand); font-weight:700; font-size:20px; color:var(--gold);
+    transform:rotate(-4deg);
+  }
+  .brand-text .title{ font-family:var(--font-hand); font-weight:700; font-size:24px; line-height:1; letter-spacing:0.01em; }
+  .brand-text .subtitle{ font-size:10.5px; color:var(--chalk-faint); letter-spacing:0.08em; text-transform:uppercase; }
+
+  .search-wrap{ position:relative; flex:1 1 220px; max-width:380px; }
+  .search-wrap input{
+    width:100%; background:var(--board); border:1px solid var(--board-line); color:var(--chalk);
+    padding:9px 12px 9px 34px; border-radius:var(--radius-md); font-size:13.5px;
+  }
+  .search-wrap input::placeholder{ color:var(--chalk-faint); }
+  .search-wrap svg{ position:absolute; left:11px; top:50%; transform:translateY(-50%); width:15px; height:15px; stroke:var(--chalk-faint); }
+
+  .topbar-stats{ display:flex; gap:10px; margin-left:auto; flex-wrap:wrap; }
+  .stat-pill{
+    display:flex; flex-direction:column; align-items:flex-end; padding:6px 14px;
+    background:var(--board); border:1px solid var(--board-line); border-radius:var(--radius-md); min-width:88px;
+  }
+  .stat-pill .num{ font-family:var(--font-mono); font-weight:600; font-size:16px; }
+  .stat-pill .lbl{ font-size:9.5px; color:var(--chalk-faint); text-transform:uppercase; letter-spacing:0.07em; }
+  .stat-pill.gold .num{ color:var(--gold); }
+
+  /* ---------------- BUTTONS ---------------- */
+  .btn{
+    border:1px solid var(--board-line); background:var(--board-panel2); color:var(--chalk);
+    padding:9px 15px; border-radius:var(--radius-sm); font-size:13px; font-weight:600;
+    display:inline-flex; align-items:center; gap:6px; transition:background .15s, border-color .15s, transform .05s;
+  }
+  .btn:hover{ background:#2C4438; border-color:#3B5647; }
+  .btn:active{ transform:translateY(1px); }
+  .btn-gold{ background:var(--gold); border-color:var(--gold); color:#22270F; }
+  .btn-gold:hover{ background:#F0D264; border-color:#F0D264; }
+  .btn-ghost{ background:transparent; }
+  .btn-danger{ background:transparent; border-color:var(--board-line); color:var(--g-f); }
+  .btn-danger:hover{ background:rgba(232,127,132,0.12); border-color:var(--g-f); }
+  .btn-sm{ padding:6px 10px; font-size:12px; }
+  .btn-block{ width:100%; justify-content:center; }
+
+  /* ---------------- LAYOUT ---------------- */
+  .layout{ display:grid; grid-template-columns: 340px 1fr; gap:18px; align-items:start; }
+  .panel{ background:var(--board-panel); border:1px solid var(--board-line); border-radius:var(--radius-lg); padding:18px; }
+
+  /* ---------------- ADD-STUDENT FORM ---------------- */
+  .panel-head{ margin-bottom:14px; }
+  .panel-head h2{ font-family:var(--font-hand); font-size:20px; font-weight:700; }
+  .panel-head p{ font-size:12px; color:var(--chalk-faint); margin-top:2px; }
+
+  .field{ margin-bottom:13px; }
+  .field label{ display:block; font-size:11px; color:var(--chalk-muted); margin-bottom:5px; text-transform:uppercase; letter-spacing:0.05em; }
+  .field input{
+    width:100%; background:var(--board); border:1px solid var(--board-line); color:var(--chalk);
+    padding:10px 12px; border-radius:var(--radius-sm); font-size:14px;
+  }
+  .field input::placeholder{ color:var(--chalk-faint); }
+  .field-error{ color:var(--g-f); font-size:11.5px; margin-top:5px; display:none; }
+  .field-error.show{ display:block; }
+  .field-hint{ font-size:11px; color:var(--chalk-faint); margin-top:5px; }
+
+  /* live grade preview while typing marks */
+  .grade-preview{
+    display:flex; align-items:center; gap:12px; margin:14px 0 16px;
+    padding:10px 12px; border:1px dashed var(--board-line); border-radius:var(--radius-md);
+    background:var(--board);
+  }
+  .grade-preview .lbl{ font-size:11px; color:var(--chalk-faint); text-transform:uppercase; letter-spacing:0.05em; }
+
+  /* ---------------- CHALK STAMP (signature element) ---------------- */
+  .chalk-stamp{
+    width:52px; height:52px; border-radius:50%; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center;
+    font-family:var(--font-hand); font-weight:700; font-size:22px;
+    border:2.5px dashed currentColor;
+    background:transparent;
+  }
+  .chalk-stamp.sm{ width:38px; height:38px; font-size:16px; border-width:2px; }
+  .chalk-stamp.aplus{ color:var(--g-aplus); }
+  .chalk-stamp.a{ color:var(--g-a); }
+  .chalk-stamp.b{ color:var(--g-b); }
+  .chalk-stamp.c{ color:var(--g-c); }
+  .chalk-stamp.d{ color:var(--g-d); }
+  .chalk-stamp.f{ color:var(--g-f); }
+
+  /* ---------------- MAIN: ROSTER ---------------- */
+  .roster-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; gap:10px; flex-wrap:wrap; }
+  .roster-head h2{ font-family:var(--font-hand); font-size:20px; font-weight:700; }
+  .roster-count{ font-size:12px; color:var(--chalk-faint); }
+
+  .roster-list{ display:flex; flex-direction:column; gap:10px; }
+  .roster-empty{
+    text-align:center; padding:60px 20px; color:var(--chalk-faint);
+    border:1px dashed var(--board-line); border-radius:var(--radius-md);
+  }
+  .roster-empty .big{ font-family:var(--font-hand); font-size:24px; color:var(--chalk-muted); display:block; margin-bottom:6px; }
+
+  .report-row{
+    display:flex; align-items:center; gap:14px;
+    padding:12px 14px; border:1px solid var(--board-line-soft); border-radius:var(--radius-md);
+    background:var(--board-panel2);
+  }
+  .report-row.flash{ animation:flashIn .9s ease; }
+  @keyframes flashIn{
+    0%{ background:var(--gold-dim); border-color:var(--gold); }
+    100%{ background:var(--board-panel2); border-color:var(--board-line-soft); }
+  }
+  @media (prefers-reduced-motion: reduce){
+    .report-row.flash{ animation:none; }
+  }
+
+  .report-meta{ flex:1; min-width:0; }
+  .report-meta .nm{ font-weight:700; font-size:14.5px; }
+  .report-meta .sub{ font-size:11.5px; color:var(--chalk-faint); margin-top:2px; }
+  .report-marks{ font-family:var(--font-mono); font-size:15px; color:var(--chalk); text-align:right; flex-shrink:0; width:74px; }
+  .report-marks span{ display:block; font-size:10px; color:var(--chalk-faint); font-family:var(--font-sans); text-transform:uppercase; letter-spacing:0.04em; }
+
+  .status-line{
+    font-size:11.5px; font-weight:600; text-align:right; flex-shrink:0; width:150px;
+  }
+  .status-line.aplus, .status-line.a{ color:var(--g-a); }
+  .status-line.b{ color:var(--g-b); }
+  .status-line.c, .status-line.d{ color:var(--g-c); }
+  .status-line.f{ color:var(--g-f); }
+
+  /* ---------------- SIDEBAR (class summary) ---------------- */
+  .summary-row{ display:flex; justify-content:space-between; align-items:baseline; padding:7px 0; border-bottom:1px solid var(--board-line-soft); font-size:13px; }
+  .summary-row:last-child{ border-bottom:none; }
+  .summary-row .v{ font-family:var(--font-mono); font-weight:600; }
+
+  .dist-bar-row{ display:flex; align-items:center; gap:8px; margin-bottom:7px; font-size:11.5px; }
+  .dist-bar-row .tag{ width:30px; flex-shrink:0; font-family:var(--font-mono); font-weight:600; }
+  .dist-bar-track{ flex:1; height:8px; border-radius:5px; background:var(--board); overflow:hidden; }
+  .dist-bar-fill{ height:100%; border-radius:5px; }
+  .dist-bar-row .count{ width:20px; text-align:right; font-family:var(--font-mono); color:var(--chalk-faint); flex-shrink:0; }
+
+  .honor-list{ display:flex; flex-direction:column; gap:6px; }
+  .honor-row{ display:flex; align-items:center; gap:9px; font-size:12.5px; }
+  .honor-empty{ font-size:12px; color:var(--chalk-faint); }
+
+  /* ---------------- RESPONSIVE ---------------- */
+  @media (max-width: 900px){
+    .layout{ grid-template-columns:1fr; }
+    .report-row{ flex-wrap:wrap; }
+    .status-line{ width:auto; text-align:left; }
+  }
+</style>
+</head>
+<body>
+<div class="board-texture" aria-hidden="true"></div>
+
+<div class="app">
+
+  <!-- ============ HEADER ============ -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">✓</div>
+      <div class="brand-text">
+        <div class="title">Gradebook</div>
+        <div class="subtitle">Student result management</div>
+      </div>
+    </div>
+
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="searchInput" type="text" placeholder="Search students…" aria-label="Search students">
+    </div>
+
+    <div class="topbar-stats" aria-live="polite">
+      <div class="stat-pill"><span class="num mono" id="statCount">0</span><span class="lbl">Students</span></div>
+      <div class="stat-pill gold"><span class="num mono" id="statAvg">—</span><span class="lbl">Class avg</span></div>
+      <div class="stat-pill"><span class="num mono" id="statPass">—</span><span class="lbl">Pass rate</span></div>
+    </div>
+  </header>
+
+  <!-- ============ MAIN LAYOUT ============ -->
+  <div class="layout">
+
+    <!-- ---------- LEFT: ADD STUDENT + SUMMARY ---------- -->
+    <div style="display:flex; flex-direction:column; gap:18px;">
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>New entry</h2>
+          <p>Enter a name and marks (0–100) to grade a student.</p>
+        </div>
+        <form id="addForm" novalidate>
+          <div class="field">
+            <label for="fName">Student name</label>
+            <input type="text" id="fName" placeholder="e.g. Amara Khan" autocomplete="off">
+            <div class="field-error" id="nameError">Name can't be empty.</div>
+          </div>
+          <div class="field">
+            <label for="fMarks">Marks (0–100)</label>
+            <input type="number" id="fMarks" min="0" max="100" step="0.5" placeholder="e.g. 87">
+            <div class="field-error" id="marksError">Enter a numeric value between 0 and 100.</div>
+          </div>
+
+          <div class="grade-preview">
+            <span class="chalk-stamp sm" id="previewStamp">–</span>
+            <div>
+              <div class="lbl">Live preview</div>
+              <div id="previewText" style="font-size:12.5px; color:var(--chalk-muted);">Grade appears as you type</div>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-gold btn-block">Grade &amp; add to roster</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Class summary</h2></div>
+        <div class="summary-row"><span>Total graded</span><span class="v" id="sumTotal">0</span></div>
+        <div class="summary-row"><span>Average marks</span><span class="v" id="sumAvg">—</span></div>
+        <div class="summary-row"><span>Highest marks</span><span class="v" id="sumHigh">—</span></div>
+        <div class="summary-row"><span>Lowest marks</span><span class="v" id="sumLow">—</span></div>
+        <div class="summary-row"><span>Pass / Fail</span><span class="v" id="sumPassFail">0 / 0</span></div>
+
+        <div style="margin-top:16px;">
+          <div class="panel-head" style="margin-bottom:10px;"><h2 style="font-size:16px;">Grade distribution</h2></div>
+          <div id="distribution"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2 style="font-size:16px;">Honor roll (A+)</h2></div>
+        <div class="honor-list" id="honorList"></div>
+      </section>
+
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost btn-sm btn-block" id="exportBtn">Export CSV</button>
+        <button class="btn btn-ghost btn-sm btn-block" id="importBtn">Import JSON</button>
+        <input type="file" id="importFile" accept="application/json" style="display:none;">
+      </div>
+    </div>
+
+    <!-- ---------- RIGHT: ROSTER ---------- -->
+    <main class="panel">
+      <div class="roster-head">
+        <h2>Class roster</h2>
+        <span class="roster-count" id="rosterCount">0 students processed</span>
+      </div>
+      <div class="roster-list" id="rosterList"></div>
+    </main>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ============================================================
+     STATE
+     Mirrors the original script's session loop: each submission
+     is one "student processed", grade computed the same way,
+     kept in memory (Export CSV / Import JSON stand in for saving
+     a session, since the console script had no persistence).
+     ============================================================ */
+  let students = [];
+  let uidCounter = 1;
+  let searchQuery = "";
+
+  const GRADE_TIERS = [
+    { min: 90, grade: "A+", cls: "aplus", status: "PASS — Excellent performance!" },
+    { min: 80, grade: "A",  cls: "a",     status: "PASS — Good performance" },
+    { min: 70, grade: "B",  cls: "b",     status: "PASS — Good performance" },
+    { min: 60, grade: "C",  cls: "c",     status: "PASS — Satisfactory" },
+    { min: 50, grade: "D",  cls: "d",     status: "PASS — Satisfactory" },
+    { min: -Infinity, grade: "F", cls: "f", status: "FAIL — Needs improvement" }
+  ];
+
+  function gradeFor(marks){
+    return GRADE_TIERS.find(t => marks >= t.min);
+  }
+
+  /* ============================================================
+     DOM REFS
+     ============================================================ */
+  const addForm      = document.getElementById("addForm");
+  const fName         = document.getElementById("fName");
+  const fMarks         = document.getElementById("fMarks");
+  const nameError     = document.getElementById("nameError");
+  const marksError    = document.getElementById("marksError");
+  const previewStamp  = document.getElementById("previewStamp");
+  const previewText   = document.getElementById("previewText");
+
+  const rosterList    = document.getElementById("rosterList");
+  const rosterCount   = document.getElementById("rosterCount");
+  const searchInput   = document.getElementById("searchInput");
+
+  const statCount = document.getElementById("statCount");
+  const statAvg   = document.getElementById("statAvg");
+  const statPass  = document.getElementById("statPass");
+
+  const sumTotal    = document.getElementById("sumTotal");
+  const sumAvg      = document.getElementById("sumAvg");
+  const sumHigh     = document.getElementById("sumHigh");
+  const sumLow      = document.getElementById("sumLow");
+  const sumPassFail = document.getElementById("sumPassFail");
+  const distribution = document.getElementById("distribution");
+  const honorList    = document.getElementById("honorList");
+
+  /* ============================================================
+     HELPERS
+     ============================================================ */
+  function escapeHtml(str){
+    return String(str).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  }
+
+  /* ============================================================
+     LIVE GRADE PREVIEW
+     ============================================================ */
+  function updatePreview(){
+    const v = parseFloat(fMarks.value);
+    if (isNaN(v) || v < 0 || v > 100){
+      previewStamp.textContent = "–";
+      previewStamp.className = "chalk-stamp sm";
+      previewText.textContent = "Grade appears as you type";
+      return;
+    }
+    const tier = gradeFor(v);
+    previewStamp.textContent = tier.grade;
+    previewStamp.className = `chalk-stamp sm ${tier.cls}`;
+    previewText.textContent = `${tier.grade} · ${tier.status}`;
+  }
+  fMarks.addEventListener("input", updatePreview);
+
+  /* ============================================================
+     RENDER: TOP STATS + SUMMARY
+     ============================================================ */
+  function renderStats(){
+    const n = students.length;
+    statCount.textContent = n;
+    rosterCount.textContent = `${n} student${n === 1 ? "" : "s"} processed`;
+    sumTotal.textContent = n;
+
+    if (n === 0){
+      statAvg.textContent = "—"; statPass.textContent = "—";
+      sumAvg.textContent = "—"; sumHigh.textContent = "—"; sumLow.textContent = "—";
+      sumPassFail.textContent = "0 / 0";
+      distribution.innerHTML = `<div class="honor-empty">No data yet.</div>`;
+      honorList.innerHTML = `<div class="honor-empty">No A+ students yet.</div>`;
+      return;
+    }
+
+    const marksArr = students.map(s => s.marks);
+    const avg = marksArr.reduce((a,b) => a+b, 0) / n;
+    const passCount = students.filter(s => s.grade !== "F").length;
+    const failCount = n - passCount;
+
+    statAvg.textContent = avg.toFixed(1);
+    statPass.textContent = Math.round((passCount / n) * 100) + "%";
+
+    sumAvg.textContent = avg.toFixed(1) + " / 100";
+    sumHigh.textContent = Math.max(...marksArr).toFixed(1);
+    sumLow.textContent = Math.min(...marksArr).toFixed(1);
+    sumPassFail.textContent = `${passCount} / ${failCount}`;
+
+    // distribution
+    const order = [["A+","aplus","--g-aplus"],["A","a","--g-a"],["B","b","--g-b"],["C","c","--g-c"],["D","d","--g-d"],["F","f","--g-f"]];
+    distribution.innerHTML = order.map(([label, cls, cssVar]) => {
+      const count = students.filter(s => s.grade === label).length;
+      const pct = n === 0 ? 0 : (count / n) * 100;
+      return `
+        <div class="dist-bar-row">
+          <span class="tag" style="color:var(${cssVar})">${label}</span>
+          <div class="dist-bar-track"><div class="dist-bar-fill" style="width:${pct}%; background:var(${cssVar});"></div></div>
+          <span class="count">${count}</span>
+        </div>`;
+    }).join("");
+
+    // honor roll
+    const honors = students.filter(s => s.grade === "A+");
+    honorList.innerHTML = honors.length === 0
+      ? `<div class="honor-empty">No A+ students yet.</div>`
+      : honors.map(s => `
+          <div class="honor-row">
+            <span class="chalk-stamp sm aplus" style="width:26px; height:26px; font-size:12px; border-width:1.5px;">A+</span>
+            <span>${escapeHtml(s.name)} — ${s.marks.toFixed(1)}/100</span>
+          </div>`).join("");
+  }
+
+  /* ============================================================
+     RENDER: ROSTER
+     ============================================================ */
+  function renderRoster(flashId){
+    const q = searchQuery.trim().toLowerCase();
+    const list = students.filter(s => !q || s.name.toLowerCase().includes(q));
+
+    if (students.length === 0){
+      rosterList.innerHTML = `
+        <div class="roster-empty">
+          <span class="big">Nothing graded yet</span>
+          Fill in the form on the left to grade your first student.
+        </div>`;
+      return;
+    }
+    if (list.length === 0){
+      rosterList.innerHTML = `<div class="roster-empty">No students match your search.</div>`;
+      return;
+    }
+
+    // most recently graded first
+    rosterList.innerHTML = [...list].reverse().map(s => `
+      <div class="report-row ${s.id === flashId ? "flash" : ""}" data-id="${s.id}">
+        <span class="chalk-stamp ${s.gradeCls}">${s.grade}</span>
+        <div class="report-meta">
+          <div class="nm">${escapeHtml(s.name)}</div>
+          <div class="sub">Graded ${new Date(s.timestamp).toLocaleString([], { month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" })}</div>
+        </div>
+        <div class="report-marks">${s.marks.toFixed(1)}<span>/ 100</span></div>
+        <div class="status-line ${s.gradeCls}">${s.status}</div>
+        <button class="btn btn-danger btn-sm" data-action="delete" aria-label="Remove ${escapeHtml(s.name)} from roster">Remove</button>
+      </div>
+    `).join("");
+
+    rosterList.querySelectorAll("[data-action='delete']").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const row = btn.closest(".report-row");
+        deleteStudent(row.dataset.id);
+      });
+    });
+  }
+
+  function renderAll(flashId){
+    renderStats();
+    renderRoster(flashId);
+  }
+
+  /* ============================================================
+     ACTIONS
+     ============================================================ */
+  function addStudent(name, marks){
+    const tier = gradeFor(marks);
+    const student = {
+      id: "s" + (uidCounter++),
+      name, marks,
+      grade: tier.grade,
+      gradeCls: tier.cls,
+      status: tier.status,
+      timestamp: new Date().toISOString()
+    };
+    students.push(student);
+    renderAll(student.id);
+  }
+
+  function deleteStudent(id){
+    students = students.filter(s => s.id !== id);
+    renderAll();
+  }
+
+  /* ============================================================
+     FORM SUBMISSION (mirrors get_student_name / get_marks validation)
+     ============================================================ */
+  addForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = fName.value.trim();
+    const marks = parseFloat(fMarks.value);
+
+    const nameInvalid = !name;
+    const marksInvalid = isNaN(marks) || marks < 0 || marks > 100;
+
+    nameError.classList.toggle("show", nameInvalid);
+    marksError.classList.toggle("show", marksInvalid);
+    if (nameInvalid || marksInvalid) return;
+
+    addStudent(name, marks);
+    addForm.reset();
+    updatePreview();
+    fName.focus();
+  });
+
+  /* ============================================================
+     SEARCH
+     ============================================================ */
+  searchInput.addEventListener("input", (e) => {
+    searchQuery = e.target.value;
+    renderRoster();
+  });
+
+  /* ============================================================
+     EXPORT (CSV) / IMPORT (JSON)
+     ============================================================ */
+  document.getElementById("exportBtn").addEventListener("click", () => {
+    const header = "Name,Marks,Grade,Status,Timestamp\n";
+    const rows = students.map(s =>
+      [s.name.replace(/"/g,'""'), s.marks.toFixed(1), s.grade, s.status.replace(/"/g,'""'), s.timestamp]
+        .map(v => `"${v}"`).join(",")
+    ).join("\n");
+    const blob = new Blob([header + rows], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "class_results.csv";
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  const importFile = document.getElementById("importFile");
+  document.getElementById("importBtn").addEventListener("click", () => importFile.click());
+  importFile.addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try{
+        const data = JSON.parse(reader.result);
+        if (!Array.isArray(data.students)) throw new Error("Invalid file shape");
+        students = data.students.map(s => {
+          const tier = gradeFor(s.marks);
+          return { id: "s" + (uidCounter++), name: s.name, marks: s.marks, grade: tier.grade, gradeCls: tier.cls, status: tier.status, timestamp: s.timestamp || new Date().toISOString() };
+        });
+        renderAll();
+      } catch(err){
+        alert("That file doesn't look like a valid Gradebook export.");
+      }
+    };
+    reader.readAsText(file);
+    importFile.value = "";
+  });
+
+  /* ============================================================
+     INIT — a couple of sample results so the roster isn't empty
+     ============================================================ */
+  addStudent("Amara Khan", 94);
+  addStudent("Diego Fernandez", 76);
+  addStudent("Priya Natarajan", 58);
+  updatePreview();
+})();
+</script>
+</body>
+</html>
